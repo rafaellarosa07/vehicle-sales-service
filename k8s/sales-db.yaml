@@ -1,0 +1,75 @@
+# Banco de dados ISOLADO do serviço de venda de veículos (não compartilhado com o serviço principal).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: sales-db-credentials
+  namespace: vehicle-platform
+type: Opaque
+stringData:
+  POSTGRES_DB: sales_db
+  POSTGRES_USER: sales
+  POSTGRES_PASSWORD: sales-password-change-me
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sales-db
+  namespace: vehicle-platform
+  labels:
+    app: sales-db
+spec:
+  selector:
+    app: sales-db
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: sales-db
+  namespace: vehicle-platform
+spec:
+  serviceName: sales-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sales-db
+  template:
+    metadata:
+      labels:
+        app: sales-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          envFrom:
+            - secretRef:
+                name: sales-db-credentials
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
